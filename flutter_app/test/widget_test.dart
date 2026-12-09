@@ -14,6 +14,76 @@ void main() {
     expect(find.byType(MaterialApp), findsOneWidget);
   });
 
+  for (final startupBad in [false, true]) {
+    testWidgets('Mood switch follows startup choice: ${startupBad ? 'bad' : 'good'}',
+        (WidgetTester tester) async {
+      final originalCwd = Directory.current.path;
+      final tempDir = await Directory.systemTemp.createTemp('randomdom_mood_test_');
+      Directory.current = tempDir.path;
+      addTearDown(() async {
+        tester.platformDispatcher.clearPlatformBrightnessTestValue();
+        Directory.current = originalCwd;
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+      await File('${tempDir.path}${Platform.pathSeparator}config.json').writeAsString(
+        jsonEncode(
+          RandomDomConfig(
+            schemaVersion: 2,
+            moodPolicy: MoodPolicy.defaultPolicy(),
+            lists: {
+              'main': RandomDomList(
+                name: 'Основные дела',
+                items: const [
+                  RandomDomItem(
+                    id: 'item_1',
+                    type: ItemType.text,
+                    value: 'Проверить почту',
+                    weight: 1,
+                    category: ItemCategory.serious,
+                  ),
+                ],
+              ),
+            },
+          ).toJson(),
+        ),
+      );
+
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+      await tester.pumpWidget(const RandomDomApp());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(startupBad ? 'Плохо' : 'Хорошо'));
+      await tester.pumpAndSettle();
+
+      Future<void> checkMood(bool bad, Brightness brightness) async {
+        tester.platformDispatcher.platformBrightnessTestValue = brightness;
+        await tester.pumpAndSettle();
+        final seed = brightness == Brightness.light
+            ? (bad ? Colors.green : Colors.orange)
+            : (bad ? Colors.blue : Colors.lime);
+        final scheme = Theme.of(tester.element(find.byType(AppBar))).colorScheme;
+        expect(scheme, ColorScheme.fromSeed(seedColor: seed, brightness: brightness));
+        expect(find.byIcon(bad ? Icons.mood_bad : Icons.mood), findsOneWidget);
+        expect(find.text('Настроение: ${bad ? 'плохо' : 'хорошо'}'), findsWidgets);
+        final button = tester.widget<FloatingActionButton>(
+          find.byType(FloatingActionButton),
+        );
+        expect(button.backgroundColor, scheme.primary);
+        expect(button.foregroundColor, scheme.onPrimary);
+      }
+
+      for (final brightness in [Brightness.light, Brightness.dark]) {
+        await checkMood(startupBad, brightness);
+        await tester.tap(find.byIcon(startupBad ? Icons.mood_bad : Icons.mood));
+        await tester.pumpAndSettle();
+        await checkMood(!startupBad, brightness);
+        await tester.tap(find.byIcon(startupBad ? Icons.mood : Icons.mood_bad));
+        await tester.pumpAndSettle();
+      }
+    });
+  }
+
   testWidgets('Can switch task list to circular chart view', (WidgetTester tester) async {
     final originalCwd = Directory.current.path;
     final tempDir = await Directory.systemTemp.createTemp('randomdom_chart_view_test_');

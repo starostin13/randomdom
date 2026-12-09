@@ -1712,18 +1712,38 @@ class _RandomDomAppState extends State<RandomDomApp> {
       title: 'RandomDom',
       themeMode: ThemeMode.system,
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: _selectedMood == 'bad' ? Colors.green : Colors.orange,
+        ),
         useMaterial3: true,
       ),
       darkTheme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
-          seedColor: Colors.blue,
+          seedColor: _selectedMood == 'bad' ? Colors.blue : Colors.lime,
           brightness: Brightness.dark,
         ),
         useMaterial3: true,
       ),
       home: Scaffold(
-        appBar: AppBar(title: const Text('RandomDom')),
+        appBar: AppBar(
+          title: const Text('RandomDom'),
+          actions: [
+            IconButton(
+              tooltip: _selectedMood == 'bad'
+                  ? 'Настроение: плохо. Переключить на хорошее'
+                  : 'Настроение: хорошо. Переключить на плохое',
+              icon: Icon(_selectedMood == 'bad' ? Icons.mood_bad : Icons.mood),
+              onPressed: () {
+                setState(() {
+                  _selectedMood = _selectedMood == 'bad' ? 'neutral' : 'bad';
+                  _status = _selectedMood == 'bad'
+                      ? 'Настроение: плохо'
+                      : 'Настроение: хорошо';
+                });
+              },
+            ),
+          ],
+        ),
         floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
         floatingActionButton: _config == null
             ? null
@@ -1731,24 +1751,26 @@ class _RandomDomAppState extends State<RandomDomApp> {
                 padding: const EdgeInsets.only(bottom: 32),
                 child: SizedBox(
                   height: 64,
-                  child: FloatingActionButton.extended(
-                    onPressed: _isSelecting ? null : _selectRandom,
-                    backgroundColor: Theme.of(context).colorScheme.primary,
-                    foregroundColor: Theme.of(context).colorScheme.onPrimary,
-                    extendedPadding: const EdgeInsets.symmetric(horizontal: 24),
-                    icon: _isSelecting
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Icon(Icons.casino, size: 28),
-                    label: const Text(
-                      'Выбрать',
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                  child: Builder(
+                    builder: (context) => FloatingActionButton.extended(
+                      onPressed: _isSelecting ? null : _selectRandom,
+                      backgroundColor: Theme.of(context).colorScheme.primary,
+                      foregroundColor: Theme.of(context).colorScheme.onPrimary,
+                      extendedPadding: const EdgeInsets.symmetric(horizontal: 24),
+                      icon: _isSelecting
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.casino, size: 28),
+                      label: const Text(
+                        'Выбрать',
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                      ),
                     ),
                   ),
                 ),

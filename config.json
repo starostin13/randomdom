@@ -1,67 +1,126 @@
 {
+  "schema_version": 2,
+  "mood_policy": {
+    "active_mood": "neutral",
+    "profiles": {
+      "neutral": {
+        "fun": 1.0,
+        "serious": 1.0
+      },
+      "bad": {
+        "fun": 1.4,
+        "serious": 1.0
+      }
+    }
+  },
   "lists": {
     "main": {
       "name": "Основные дела",
       "items": [
         {
+          "id": "item_0",
           "type": "text",
-          "value": "Смени положени"
+          "value": "Смени положени",
+          "weight": 5.999999999999999,
+          "category": "fun"
         },
         {
+          "id": "item_1",
           "type": "text",
-          "value": "Медитаия"
+          "value": "Медитаия",
+          "weight": 0.6428571428571427,
+          "category": "serious"
         },
         {
+          "id": "item_2",
           "type": "text",
-          "value": "ToDo"
+          "value": "ToDo",
+          "weight": 0.6428571428571427,
+          "category": "serious"
         },
         {
+          "id": "item_3",
           "type": "link",
-          "value": "https://books.yandex.ru/@b3099284618/books/not_finished"
+          "value": "https://books.yandex.ru/@b3099284618/books/not_finished",
+          "weight": 0.6428571428571427,
+          "category": "serious"
         },
         {
+          "id": "item_4",
           "type": "text",
-          "value": "Crusade"
+          "value": "Crusade",
+          "weight": 0.6428571428571427,
+          "category": "serious"
         },
         {
+          "id": "item_5",
           "type": "text",
-          "value": "relax"
+          "value": "relax",
+          "weight": 0.6428571428571427,
+          "category": "serious"
         },
         {
+          "id": "item_6",
           "type": "folder",
-          "value": "C:\\Users\\staro\\OneDrive\\Рабочий стол\\Social Media"
+          "value": "C:\\Users\\staro\\OneDrive\\Рабочий стол\\Social Media",
+          "weight": 0.6428571428571427,
+          "category": "serious"
         },
         {
+          "id": "item_7",
           "type": "folder",
-          "value": "C:\\Users\\staro\\OneDrive\\Рабочий стол\\Games"
+          "value": "C:\\Users\\staro\\OneDrive\\Рабочий стол\\Games",
+          "weight": 0.6428571428571427,
+          "category": "serious"
         },
         {
+          "id": "item_8",
           "type": "text",
-          "value": "Care"
+          "value": "Care",
+          "weight": 0.6428571428571427,
+          "category": "serious"
         },
         {
+          "id": "item_9",
           "type": "text",
-          "value": "вождение"
+          "value": "вождение",
+          "weight": 0.6428571428571427,
+          "category": "serious"
         },
         {
+          "id": "item_10",
           "type": "text",
-          "value": "Закрой вкладку"
+          "value": "Закрой вкладку",
+          "weight": 0.6428571428571427,
+          "category": "serious"
         },
         {
+          "id": "item_11",
           "type": "text",
-          "value": "wargames"
+          "value": "wargames",
+          "weight": 0.6428571428571427,
+          "category": "serious"
         },
         {
+          "id": "item_12",
           "type": "text",
-          "value": "уборка"
+          "value": "уборка",
+          "weight": 0.6428571428571427,
+          "category": "serious"
         },
         {
+          "id": "item_13",
           "type": "file",
-          "value": "C:\\Users\\staro\\OneDrive\\Рабочий стол\\Новая Папка\\open-bookmark-fast-delete.bat"
+          "value": "C:\\Users\\staro\\OneDrive\\Рабочий стол\\Новая Папка\\open-bookmark-fast-delete.bat",
+          "weight": 0.6428571428571427,
+          "category": "serious"
         },
         {
+          "id": "item_14",
           "type": "text",
-          "value": "Рисовать"
+          "value": "Рисовать",
+          "weight": 0.6428571428571427,
+          "category": "serious"
         }
       ]
     },
@@ -69,20 +128,32 @@
       "name": "Рабочие задачи",
       "items": [
         {
+          "id": "item_0",
           "type": "text",
-          "value": "Проверить почту"
+          "value": "Проверить почту",
+          "weight": 1.0,
+          "category": "serious"
         },
         {
+          "id": "item_1",
           "type": "text",
-          "value": "Написать отчёт"
+          "value": "Написать отчёт",
+          "weight": 1.0,
+          "category": "serious"
         },
         {
+          "id": "item_2",
           "type": "link",
-          "value": "https://docs.google.com"
+          "value": "https://docs.google.com",
+          "weight": 1.0,
+          "category": "serious"
         },
         {
+          "id": "item_3",
           "type": "text",
-          "value": "Позвонить клиенту"
+          "value": "Позвонить клиенту",
+          "weight": 1.0,
+          "category": "serious"
         }
       ]
     },
@@ -90,20 +161,32 @@
       "name": "Развлечения",
       "items": [
         {
+          "id": "item_0",
           "type": "text",
-          "value": "Посмотреть фильм"
+          "value": "Посмотреть фильм",
+          "weight": 1.0,
+          "category": "serious"
         },
         {
+          "id": "item_1",
           "type": "text",
-          "value": "Поиграть в игру"
+          "value": "Поиграть в игру",
+          "weight": 1.0,
+          "category": "serious"
         },
         {
+          "id": "item_2",
           "type": "link",
-          "value": "https://www.youtube.com"
+          "value": "https://www.youtube.com",
+          "weight": 1.0,
+          "category": "serious"
         },
         {
+          "id": "item_3",
           "type": "text",
-          "value": "Послушать музыку"
+          "value": "Послушать музыку",
+          "weight": 1.0,
+          "category": "serious"
         }
       ]
     },
@@ -111,12 +194,18 @@
       "name": "Пример с файлами",
       "items": [
         {
+          "id": "item_0",
           "type": "folder",
-          "value": "~/Documents"
+          "value": "~/Documents",
+          "weight": 1.0,
+          "category": "serious"
         },
         {
+          "id": "item_1",
           "type": "text",
-          "value": "Обычная задача"
+          "value": "Обычная задача",
+          "weight": 1.0,
+          "category": "serious"
         }
       ]
     },
@@ -124,16 +213,25 @@
       "name": "Android приложения",
       "items": [
         {
+          "id": "item_0",
           "type": "application",
-          "value": "com.android.chrome/.Main"
+          "value": "com.android.chrome/.Main",
+          "weight": 1.0,
+          "category": "serious"
         },
         {
+          "id": "item_1",
           "type": "application",
-          "value": "com.google.android.youtube/.HomeActivity"
+          "value": "com.google.android.youtube/.HomeActivity",
+          "weight": 1.0,
+          "category": "serious"
         },
         {
+          "id": "item_2",
           "type": "text",
-          "value": "Другая задача"
+          "value": "Другая задача",
+          "weight": 1.0,
+          "category": "serious"
         }
       ]
     },
@@ -141,36 +239,60 @@
       "name": "На больничной койке",
       "items": [
         {
+          "id": "item_0",
           "type": "text",
-          "value": "ToDo"
+          "value": "ToDo",
+          "weight": 1.0,
+          "category": "serious"
         },
         {
+          "id": "item_1",
           "type": "text",
-          "value": "relax"
+          "value": "relax",
+          "weight": 1.0,
+          "category": "serious"
         },
         {
+          "id": "item_2",
           "type": "text",
-          "value": "Care"
+          "value": "Care",
+          "weight": 1.0,
+          "category": "serious"
         },
         {
+          "id": "item_3",
           "type": "text",
-          "value": "вождение"
+          "value": "вождение",
+          "weight": 1.0,
+          "category": "serious"
         },
         {
+          "id": "item_4",
           "type": "link",
-          "value": "https://books.yandex.ru/"
+          "value": "https://books.yandex.ru/",
+          "weight": 1.0,
+          "category": "serious"
         },
         {
+          "id": "item_5",
           "type": "text",
-          "value": "Закрой вкладку"
+          "value": "Закрой вкладку",
+          "weight": 1.0,
+          "category": "serious"
         },
         {
+          "id": "item_6",
           "type": "folder",
-          "value": "C:\\Users\\staro\\OneDrive\\Рабочий стол\\Social Media"
+          "value": "C:\\Users\\staro\\OneDrive\\Рабочий стол\\Social Media",
+          "weight": 1.0,
+          "category": "serious"
         },
         {
+          "id": "item_7",
           "type": "folder",
-          "value":"C:\\temp\\Games"
+          "value": "C:\\temp\\Games",
+          "weight": 1.0,
+          "category": "serious"
         }
       ]
     }
