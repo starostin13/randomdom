@@ -14,6 +14,61 @@ void main() {
     expect(find.byType(MaterialApp), findsOneWidget);
   });
 
+  testWidgets('Result action buttons are aligned horizontally', (WidgetTester tester) async {
+    final originalCwd = Directory.current.path;
+    final tempDir = await Directory.systemTemp.createTemp('randomdom_result_actions_test_');
+    Directory.current = tempDir.path;
+    addTearDown(() async {
+      await tester.binding.setSurfaceSize(null);
+      Directory.current = originalCwd;
+      if (await tempDir.exists()) {
+        await tempDir.delete(recursive: true);
+      }
+    });
+    await File('${tempDir.path}${Platform.pathSeparator}config.json').writeAsString(
+      jsonEncode(
+        RandomDomConfig(
+          schemaVersion: 2,
+          moodPolicy: MoodPolicy.defaultPolicy(),
+          lists: {
+            'main': RandomDomList(
+              name: 'Основные дела',
+              items: const [
+                RandomDomItem(
+                  id: 'item_1',
+                  type: ItemType.text,
+                  value: 'Проверить почту',
+                  weight: 1,
+                  category: ItemCategory.serious,
+                ),
+              ],
+            ),
+          },
+        ).toJson(),
+      ),
+    );
+
+    await tester.binding.setSurfaceSize(const Size(360, 1000));
+    await tester.pumpWidget(const RandomDomApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Хорошо'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Выбрать'));
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pumpAndSettle();
+
+    final run = tester.getCenter(find.text('Запустить сейчас'));
+    final decrease = tester.getCenter(find.text('- вес'));
+    final increase = tester.getCenter(find.text('+ вес'));
+    expect(decrease.dy, run.dy);
+    expect(increase.dy, run.dy);
+    expect(decrease.dx, greaterThan(run.dx));
+    expect(increase.dx, greaterThan(decrease.dx));
+    expect(tester.takeException(), isNull);
+  });
+
   for (final startupBad in [false, true]) {
     testWidgets('Mood switch follows startup choice: ${startupBad ? 'bad' : 'good'}',
         (WidgetTester tester) async {

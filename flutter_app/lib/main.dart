@@ -1963,18 +1963,18 @@ class _RandomDomAppState extends State<RandomDomApp> {
                           Text('Тип: ${_typeLabel(_lastResult!.item.type)}'),
                           Text('Вес: ${_lastResult!.item.weight.toStringAsFixed(2)}'),
                           const SizedBox(height: 8),
-                          ElevatedButton(
-                            onPressed: _executeLastResult,
-                            child: const Text('Запустить сейчас'),
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
                             children: [
+                              ElevatedButton(
+                                onPressed: _executeLastResult,
+                                child: const Text('Запустить сейчас'),
+                              ),
                               ElevatedButton(
                                 onPressed: () async => _adjustWeight(-0.5),
                                 child: const Text('- вес'),
                               ),
-                              const SizedBox(width: 8),
                               ElevatedButton(
                                 onPressed: () async => _adjustWeight(0.5),
                                 child: const Text('+ вес'),
