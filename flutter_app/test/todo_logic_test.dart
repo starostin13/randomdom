@@ -1,4 +1,8 @@
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:randomdom_flutter/domain/engine.dart';
+import 'package:randomdom_flutter/domain/models.dart';
 import 'package:randomdom_flutter/domain/todo_csv.dart';
 import 'package:randomdom_flutter/domain/todo_logic.dart';
 import 'package:randomdom_flutter/domain/todo_models.dart';
@@ -26,8 +30,63 @@ TodoItem todo(
   );
 }
 
+class FixedRandom implements Random {
+  @override
+  bool nextBool() => false;
+  @override
+  double nextDouble() => 0.55;
+  @override
+  int nextInt(int max) => 0;
+}
+
 void main() {
   final now = DateTime(2024, 6, 15, 12);
+
+  test('mood adjustment uses only recent moods and remains bounded', () {
+    expect(moodAdjustment([], now), 0);
+    expect(moodAdjustment([MoodEntry(mood: 'bad', at: now)], now), 0.25);
+    expect(moodAdjustment([MoodEntry(mood: 'neutral', at: now)], now), -0.25);
+    expect(moodAdjustment([
+      MoodEntry(mood: 'bad', at: now),
+      MoodEntry(mood: 'neutral', at: now),
+      MoodEntry(mood: 'bad', at: now.subtract(const Duration(days: 8))),
+      MoodEntry(mood: 'bad', at: now.add(const Duration(seconds: 1))),
+    ], now), 0);
+    final oldStore = TodoStoreData.fromJson({});
+    expect(oldStore.moodAdjustmentEnabled, isFalse);
+    expect(TodoStoreData.fromJson(oldStore.copyWith(moodAdjustmentEnabled: true).toJson())
+        .moodAdjustmentEnabled, isTrue);
+  });
+
+  test('mood adjustment changes selection without changing configured weights', () async {
+    const fun = RandomDomItem(id: 'fun', type: ItemType.text, value: 'fun', weight: 1, category: ItemCategory.fun);
+    const serious = RandomDomItem(id: 'serious', type: ItemType.text, value: 'serious', weight: 1, category: ItemCategory.serious);
+    final config = RandomDomConfig(schemaVersion: 2, moodPolicy: MoodPolicy.defaultPolicy(), lists: {
+      'main': RandomDomList(name: 'main', items: const [fun, serious]),
+    });
+    Future<String> pick(double adjustment) async => (await RandomDomEngine(
+      config: config, random: FixedRandom(), moodAdjustment: adjustment,
+    ).selectFromList(listId: 'main', mood: 'neutral')).item.id;
+    expect(await pick(0.25), 'fun');
+    expect(await pick(-0.25), 'serious');
+    expect(config.lists['main']!.items.map((item) => item.weight), [1, 1]);
+  });
+
+  test('sync merge keeps newer changes and tombstones, with server winning ties', () {
+    final base = todo('shared');
+    final newer = base.copyWith(title: 'newer', updatedAt: base.updatedAt.add(const Duration(seconds: 1)));
+    final deleted = todo('deleted').copyWith(deleted: true, updatedAt: now.toUtc());
+    final remoteTie = todo('tie').copyWith(title: 'server', updatedAt: base.updatedAt);
+    final result = mergeSyncedTodos(
+      [newer, deleted, todo('tie'), todo('local')],
+      [base, todo('deleted'), remoteTie, todo('remote')],
+    );
+    final byId = {for (final item in result) item.id: item};
+    expect(byId['shared']!.title, 'newer');
+    expect(byId['deleted']!.deleted, isTrue);
+    expect(byId['tie']!.title, 'server');
+    expect(byId.keys, containsAll(['local', 'remote']));
+  });
 
   test('todo is hidden until its start date', () {
     expect(isVisible(todo('x', start: DateTime(2024, 6, 16)), now), isFalse);

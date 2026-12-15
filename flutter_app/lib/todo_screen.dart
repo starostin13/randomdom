@@ -1,13 +1,16 @@
 import 'dart:io';
+import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'domain/todo_csv.dart';
 import 'domain/todo_logic.dart';
 import 'domain/todo_models.dart';
+import 'domain/todo_sync.dart';
 
-String newTodoId() => 'todo_${DateTime.now().microsecondsSinceEpoch}_${_counter++}';
-int _counter = 0;
+final Random _idRandom = Random.secure();
+String newTodoId() => 'todo_${List.generate(16, (_) => _idRandom.nextInt(256).toRadixString(16).padLeft(2, '0')).join()}';
 
 String formatTodoDate(DateTime date) {
   String two(int v) => v.toString().padLeft(2, '0');
@@ -34,6 +37,11 @@ class TodoScreen extends StatefulWidget {
     required this.initialTodos,
     required this.categories,
     required this.onChanged,
+    required this.syncUrl,
+    required this.syncToken,
+    required this.syncWifiOnly,
+    required this.onConfigureSync,
+    required this.onSync,
     this.initialCategory,
   });
 
@@ -41,6 +49,11 @@ class TodoScreen extends StatefulWidget {
   final List<String> categories;
   final String? initialCategory;
   final Future<void> Function(List<TodoItem> todos) onChanged;
+  final String syncUrl;
+  final String syncToken;
+  final bool syncWifiOnly;
+  final Future<void> Function(String url, String token, bool wifiOnly) onConfigureSync;
+  final Future<List<TodoItem>> Function() onSync;
 
   @override
   State<TodoScreen> createState() => _TodoScreenState();
@@ -50,11 +63,24 @@ class _TodoScreenState extends State<TodoScreen> {
   late List<TodoItem> _todos = List.of(widget.initialTodos);
   String? _filter;
   bool _showCompleted = false;
+  bool _syncing = false;
+  late String _syncUrl = widget.syncUrl;
+  late String _syncToken = widget.syncToken;
+  late bool _syncWifiOnly = widget.syncWifiOnly;
+  final _syncUrlController = TextEditingController();
+  final _syncTokenController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _filter = widget.initialCategory;
+  }
+
+  @override
+  void dispose() {
+    _syncUrlController.dispose();
+    _syncTokenController.dispose();
+    super.dispose();
   }
 
   List<String> get _categories =>
@@ -65,8 +91,88 @@ class _TodoScreenState extends State<TodoScreen> {
     await widget.onChanged(todos);
   }
 
-  void _message(String text) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  void _message(String text, {bool offerSyncSettings = false}) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(text),
+      action: offerSyncSettings
+          ? SnackBarAction(label: 'Настройки', onPressed: _configureSync)
+          : null,
+    ));
+  }
+
+  Future<void> _configureSync({String? initialError}) async {
+    _syncUrlController.text = _syncUrl;
+    _syncTokenController.text = _syncToken;
+    var error = initialError;
+    var wifiOnly = _syncWifiOnly;
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(builder: (context, update) => AlertDialog(
+        title: const Text('Синхронизация'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: _syncUrlController, decoration: InputDecoration(labelText: 'URL сервера', errorText: error)),
+            TextField(controller: _syncTokenController, obscureText: true, decoration: const InputDecoration(labelText: 'Ключ')),
+            if (defaultTargetPlatform == TargetPlatform.android)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Только по Wi-Fi'),
+                value: wifiOnly,
+                onChanged: (value) => update(() => wifiOnly = value),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Отмена')),
+          ElevatedButton(
+            onPressed: () {
+              try {
+                parseSyncSettings(_syncUrlController.text, _syncTokenController.text);
+                Navigator.pop(context, true);
+              } on SyncSettingsException catch (exception) {
+                update(() => error = exception.message);
+              }
+            },
+            child: const Text('Сохранить'),
+          ),
+        ],
+      )),
+    );
+    if (saved == true) {
+      final url = _syncUrlController.text.trim();
+      final token = _syncTokenController.text;
+      try {
+        await widget.onConfigureSync(url, token, wifiOnly);
+        _syncUrl = url;
+        _syncToken = token;
+        _syncWifiOnly = wifiOnly;
+      } catch (exception) {
+        if (mounted) _message('Ошибка сохранения настроек: $exception');
+      }
+    }
+  }
+
+  Future<void> _synchronize() async {
+    if (_syncUrl.isEmpty) {
+      await _configureSync();
+      if (_syncUrl.isEmpty || !mounted) return;
+    }
+    setState(() => _syncing = true);
+    try {
+      final todos = await widget.onSync();
+      if (!mounted) return;
+      setState(() => _todos = todos);
+      _message('Синхронизация завершена');
+    } on SyncSettingsException catch (exception) {
+      if (!mounted) return;
+      setState(() => _syncing = false);
+      await _configureSync(initialError: exception.message);
+    } catch (exception) {
+      if (mounted) _message('Ошибка синхронизации: $exception', offerSyncSettings: true);
+    } finally {
+      if (mounted) setState(() => _syncing = false);
+    }
   }
 
   Future<void> _complete(TodoItem todo) async {
@@ -167,10 +273,24 @@ class _TodoScreenState extends State<TodoScreen> {
         return compareTodos(a, b);
       });
 
-    return Scaffold(
+    return PopScope(
+      canPop: !_syncing,
+      child: AbsorbPointer(
+        absorbing: _syncing,
+        child: Scaffold(
       appBar: AppBar(
         title: const Text('Задачи'),
         actions: [
+          IconButton(
+            tooltip: 'Настройки синхронизации',
+            icon: const Icon(Icons.settings),
+            onPressed: _configureSync,
+          ),
+          IconButton(
+            tooltip: 'Синхронизировать',
+            icon: _syncing ? const CircularProgressIndicator() : const Icon(Icons.sync),
+            onPressed: _synchronize,
+          ),
           IconButton(
             tooltip: _showCompleted ? 'Скрыть выполненные' : 'Показать выполненные',
             icon: Icon(_showCompleted ? Icons.visibility : Icons.visibility_off),
@@ -221,6 +341,8 @@ class _TodoScreenState extends State<TodoScreen> {
                   ),
           ),
         ],
+      ),
+        ),
       ),
     );
   }

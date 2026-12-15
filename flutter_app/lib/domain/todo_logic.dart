@@ -1,5 +1,26 @@
 import 'todo_models.dart';
 
+double moodAdjustment(List<MoodEntry> log, DateTime now) {
+  final cutoff = now.subtract(const Duration(days: 7));
+  final recent = log.where((entry) =>
+      !entry.at.isBefore(cutoff) && !entry.at.isAfter(now) &&
+      (entry.mood == 'bad' || entry.mood == 'neutral'));
+  if (recent.isEmpty) return 0;
+  final badCount = recent.where((entry) => entry.mood == 'bad').length;
+  return (2 * badCount / recent.length - 1) * 0.25;
+}
+
+List<TodoItem> mergeSyncedTodos(List<TodoItem> local, List<TodoItem> remote) {
+  final merged = <String, TodoItem>{for (final todo in local) todo.id: todo};
+  for (final todo in remote) {
+    final existing = merged[todo.id];
+    if (existing == null || !existing.updatedAt.isAfter(todo.updatedAt)) {
+      merged[todo.id] = todo;
+    }
+  }
+  return merged.values.toList();
+}
+
 DateTime _addMonths(DateTime date, int months) {
   final totalMonths = date.year * 12 + (date.month - 1) + months;
   final year = totalMonths ~/ 12;

@@ -1,0 +1,13 @@
+services:
+  sync:
+    build: .
+    restart: unless-stopped
+    environment:
+      RANDOMDOM_SYNC_TOKEN: ${RANDOMDOM_SYNC_TOKEN:?Set RANDOMDOM_SYNC_TOKEN to a strong shared secret}
+    ports:
+      - "${RANDOMDOM_BIND_ADDRESS:-127.0.0.1}:${RANDOMDOM_PORT:-8765}:8765"
+    volumes:
+      - sync-data:/data
+
+volumes:
+  sync-data:

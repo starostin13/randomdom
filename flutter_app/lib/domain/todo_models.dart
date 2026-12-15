@@ -160,6 +160,9 @@ class TodoStoreData {
     this.todos = const [],
     this.moodLog = const [],
     this.syncUrl = '',
+    this.syncToken = '',
+    this.syncWifiOnly = false,
+    this.moodAdjustmentEnabled = false,
     this.lastSync,
   });
 
@@ -168,8 +171,11 @@ class TodoStoreData {
 
   /// Empty string disables synchronization.
   final String syncUrl;
+  final String syncToken;
+  final bool syncWifiOnly;
+  final bool moodAdjustmentEnabled;
 
-  /// Server time of the last successful sync.
+  /// Local time of the last successful sync, recorded in UTC.
   final String? lastSync;
 
   factory TodoStoreData.fromJson(Map<String, dynamic> json) {
@@ -182,13 +188,22 @@ class TodoStoreData {
           .map((e) => MoodEntry.fromJson(e as Map<String, dynamic>))
           .toList(),
       syncUrl: settings['sync_url'] as String? ?? '',
+      syncToken: settings['sync_token'] as String? ?? '',
+      syncWifiOnly: settings['sync_wifi_only'] as bool? ?? false,
+      moodAdjustmentEnabled: settings['mood_adjustment_enabled'] as bool? ?? false,
       lastSync: settings['last_sync'] as String?,
     );
   }
 
   Map<String, dynamic> toJson() => {
         'schema_version': 1,
-        'settings': {'sync_url': syncUrl, 'last_sync': lastSync},
+        'settings': {
+          'sync_url': syncUrl,
+          'sync_token': syncToken,
+          'sync_wifi_only': syncWifiOnly,
+          'mood_adjustment_enabled': moodAdjustmentEnabled,
+          'last_sync': lastSync,
+        },
         'todos': todos.map((e) => e.toJson()).toList(),
         'mood_log': moodLog.map((e) => e.toJson()).toList(),
       };
@@ -197,12 +212,18 @@ class TodoStoreData {
     List<TodoItem>? todos,
     List<MoodEntry>? moodLog,
     String? syncUrl,
+    String? syncToken,
+    bool? syncWifiOnly,
+    bool? moodAdjustmentEnabled,
     String? lastSync,
   }) {
     return TodoStoreData(
       todos: todos ?? this.todos,
       moodLog: moodLog ?? this.moodLog,
       syncUrl: syncUrl ?? this.syncUrl,
+      syncToken: syncToken ?? this.syncToken,
+      syncWifiOnly: syncWifiOnly ?? this.syncWifiOnly,
+      moodAdjustmentEnabled: moodAdjustmentEnabled ?? this.moodAdjustmentEnabled,
       lastSync: lastSync ?? this.lastSync,
     );
   }

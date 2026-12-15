@@ -13,6 +13,7 @@ import 'domain/executor.dart';
 import 'domain/models.dart';
 import 'domain/todo_logic.dart';
 import 'domain/todo_models.dart';
+import 'domain/todo_sync.dart';
 import 'todo_screen.dart';
 
 class _InstalledAndroidApp {
@@ -315,10 +316,12 @@ class _RandomDomAppState extends State<RandomDomApp> {
   final TextEditingController _editingWeightController = TextEditingController();
   SelectionResult? _lastResult;
   TodoStoreData _todoStore = const TodoStoreData();
+  bool _todoDataLoaded = false;
   TodoItem? _lastTodo;
   bool _isSelecting = false;
   Future<void> _chartWeightUpdateFuture = Future<void>.value();
   Future<void> _balanceUpdateFuture = Future<void>.value();
+  Future<void> _todoWriteFuture = Future<void>.value();
   final Set<int> _activeChartTapPointers = <int>{};
   String? _rollingPreview;
   final Random _random = Random();
@@ -397,6 +400,9 @@ class _RandomDomAppState extends State<RandomDomApp> {
         _startupMoodAsked = true;
       });
       _addLog('Startup mood selected: $_selectedMood');
+      if (_todoDataLoaded) {
+        unawaited(_recordMood());
+      }
     } catch (exception) {
       _addLog('Startup mood dialog failed: $exception');
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -461,6 +467,7 @@ class _RandomDomAppState extends State<RandomDomApp> {
     final jsonMap = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
     final config = RandomDomConfig.fromJson(jsonMap);
 
+    _todoDataLoaded = false;
     setState(() {
       _error = null;
       _config = config;
@@ -485,6 +492,7 @@ class _RandomDomAppState extends State<RandomDomApp> {
     try {
       final file = _todosFile(configPath);
       if (!await file.exists()) {
+        _todoStore = const TodoStoreData();
         return;
       }
       final json = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
@@ -497,6 +505,54 @@ class _RandomDomAppState extends State<RandomDomApp> {
       _addLog('Todos loaded: ${_todoStore.todos.length}');
     } catch (exception) {
       _addLog('Todos load error: $exception');
+    } finally {
+      if (mounted) {
+        setState(() => _todoDataLoaded = true);
+        if (_startupMoodAsked) unawaited(_recordMood());
+      }
+    }
+  }
+
+  Future<void> _recordMood() async {
+    if (!_todoStore.moodAdjustmentEnabled) return;
+    final now = DateTime.now().toUtc();
+    final cutoff = now.subtract(const Duration(days: 7));
+    _todoStore = _todoStore.copyWith(moodLog: [
+      ..._todoStore.moodLog.where((entry) => !entry.at.isBefore(cutoff)),
+      MoodEntry(mood: _selectedMood, at: now),
+    ]);
+    try {
+      await _persistTodos(_todoStore.todos);
+    } catch (_) {}
+  }
+
+  Future<void> _configureMoodAdjustment() async {
+    var enabled = _todoStore.moodAdjustmentEnabled;
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('Настройки настроения'),
+          content: SwitchListTile(
+            title: const Text('Учитывать историю настроения'),
+            value: enabled,
+            onChanged: (value) => update(() => enabled = value),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Отмена')),
+            ElevatedButton(onPressed: () => Navigator.pop(context, enabled), child: const Text('Сохранить')),
+          ],
+        ),
+      ),
+    );
+    if (result == null || !mounted || result == _todoStore.moodAdjustmentEnabled) return;
+    _todoStore = _todoStore.copyWith(moodAdjustmentEnabled: result);
+    if (result) {
+      await _recordMood();
+    } else {
+      try {
+        await _persistTodos(_todoStore.todos);
+      } catch (_) {}
     }
   }
 
@@ -508,22 +564,48 @@ class _RandomDomAppState extends State<RandomDomApp> {
     if (configPath == null) {
       return;
     }
-    try {
-      final file = _todosFile(configPath);
-      final tempFile = File('${file.path}.tmp');
-      await tempFile.writeAsString(
-        '${const JsonEncoder.withIndent('  ').convert(_todoStore.toJson())}\n',
-      );
-      if (await file.exists()) {
-        await file.delete();
+    final snapshot = '${const JsonEncoder.withIndent('  ').convert(_todoStore.toJson())}\n';
+    final write = _todoWriteFuture.then((_) async {
+      try {
+        final file = _todosFile(configPath);
+        final tempFile = File('${file.path}.tmp');
+        await tempFile.writeAsString(snapshot);
+        await tempFile.rename(file.path);
+      } catch (exception) {
+        _addLog('Todos persist error: $exception');
+        if (mounted) {
+          setState(() {
+            _error = 'Ошибка сохранения задач: $exception';
+          });
+        }
+        rethrow;
       }
-      await tempFile.rename(file.path);
-    } catch (exception) {
-      _addLog('Todos persist error: $exception');
-      setState(() {
-        _error = 'Ошибка сохранения задач: $exception';
-      });
+    });
+    _todoWriteFuture = write.catchError((Object _) {});
+    await write;
+  }
+
+  Future<void> _configureTodoSync(String url, String token, bool wifiOnly) async {
+    final previous = _todoStore;
+    _todoStore = _todoStore.copyWith(syncUrl: url.trim(), syncToken: token, syncWifiOnly: wifiOnly);
+    try {
+      await _persistTodos(_todoStore.todos);
+    } catch (_) {
+      _todoStore = _todoStore.copyWith(
+        syncUrl: previous.syncUrl, syncToken: previous.syncToken, syncWifiOnly: previous.syncWifiOnly,
+      );
+      rethrow;
     }
+  }
+
+  Future<List<TodoItem>> _syncTodoStore() async {
+    await _todoWriteFuture;
+    final todos = await syncTodos(_todoStore);
+    if (_todoStore.syncUrl.trim().isNotEmpty) {
+      _todoStore = _todoStore.copyWith(lastSync: DateTime.now().toUtc().toIso8601String());
+      await _persistTodos(todos);
+    }
+    return todos;
   }
 
   Future<void> _openTodoScreen({String? category}) async {
@@ -543,6 +625,11 @@ class _RandomDomAppState extends State<RandomDomApp> {
         categories: categories,
         initialCategory: category,
         onChanged: _persistTodos,
+        syncUrl: _todoStore.syncUrl,
+        syncToken: _todoStore.syncToken,
+        syncWifiOnly: _todoStore.syncWifiOnly,
+        onConfigureSync: _configureTodoSync,
+        onSync: _syncTodoStore,
       ),
     ));
     if (mounted) {
@@ -715,7 +802,12 @@ class _RandomDomAppState extends State<RandomDomApp> {
         await _runRollAnimation(activeList);
       }
 
-      final result = await RandomDomEngine(config: config).selectFromList(
+      final result = await RandomDomEngine(
+        config: config,
+        moodAdjustment: _todoStore.moodAdjustmentEnabled
+        ? moodAdjustment(_todoStore.moodLog, DateTime.now())
+        : 0,
+      ).selectFromList(
         listId: _selectedListId,
         mood: _selectedMood,
       );
@@ -1871,6 +1963,11 @@ class _RandomDomAppState extends State<RandomDomApp> {
               onPressed: _config == null ? null : () => _openTodoScreen(),
             ),
             IconButton(
+              tooltip: 'Настройки настроения',
+              icon: const Icon(Icons.tune),
+              onPressed: _config == null || !_todoDataLoaded ? null : _configureMoodAdjustment,
+            ),
+            IconButton(
               tooltip: _selectedMood == 'bad'
                   ? 'Настроение: плохо. Переключить на хорошее'
                   : 'Настроение: хорошо. Переключить на плохое',
@@ -1882,6 +1979,7 @@ class _RandomDomAppState extends State<RandomDomApp> {
                       ? 'Настроение: плохо'
                       : 'Настроение: хорошо';
                 });
+                if (_todoDataLoaded) unawaited(_recordMood());
               },
             ),
           ],
