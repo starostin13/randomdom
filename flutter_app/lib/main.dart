@@ -11,6 +11,10 @@ import 'package:path_provider/path_provider.dart';
 import 'domain/engine.dart';
 import 'domain/executor.dart';
 import 'domain/models.dart';
+import 'domain/todo_logic.dart';
+import 'domain/todo_models.dart';
+import 'domain/todo_sync.dart';
+import 'todo_screen.dart';
 
 class _InstalledAndroidApp {
   const _InstalledAndroidApp({
@@ -311,9 +315,13 @@ class _RandomDomAppState extends State<RandomDomApp> {
   final TextEditingController _editingValueController = TextEditingController();
   final TextEditingController _editingWeightController = TextEditingController();
   SelectionResult? _lastResult;
+  TodoStoreData _todoStore = const TodoStoreData();
+  bool _todoDataLoaded = false;
+  TodoItem? _lastTodo;
   bool _isSelecting = false;
   Future<void> _chartWeightUpdateFuture = Future<void>.value();
   Future<void> _balanceUpdateFuture = Future<void>.value();
+  Future<void> _todoWriteFuture = Future<void>.value();
   final Set<int> _activeChartTapPointers = <int>{};
   String? _rollingPreview;
   final Random _random = Random();
@@ -392,6 +400,9 @@ class _RandomDomAppState extends State<RandomDomApp> {
         _startupMoodAsked = true;
       });
       _addLog('Startup mood selected: $_selectedMood');
+      if (_todoDataLoaded) {
+        unawaited(_recordMood());
+      }
     } catch (exception) {
       _addLog('Startup mood dialog failed: $exception');
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -456,6 +467,7 @@ class _RandomDomAppState extends State<RandomDomApp> {
     final jsonMap = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
     final config = RandomDomConfig.fromJson(jsonMap);
 
+    _todoDataLoaded = false;
     setState(() {
       _error = null;
       _config = config;
@@ -466,6 +478,200 @@ class _RandomDomAppState extends State<RandomDomApp> {
       _status = 'Конфиг загружен: ${file.path}';
     });
     _addLog('Config loaded from ${file.path}');
+    await _loadTodos(file.path);
+  }
+
+  File _todosFile(String configPath) {
+    final separator = Platform.pathSeparator;
+    final index = configPath.lastIndexOf(separator);
+    final dir = index < 0 ? '' : configPath.substring(0, index + 1);
+    return File('${dir}todos.json');
+  }
+
+  Future<void> _loadTodos(String configPath) async {
+    try {
+      final file = _todosFile(configPath);
+      if (!await file.exists()) {
+        _todoStore = const TodoStoreData();
+        return;
+      }
+      final json = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _todoStore = TodoStoreData.fromJson(json);
+      });
+      _addLog('Todos loaded: ${_todoStore.todos.length}');
+    } catch (exception) {
+      _addLog('Todos load error: $exception');
+    } finally {
+      if (mounted) {
+        setState(() => _todoDataLoaded = true);
+        if (_startupMoodAsked) unawaited(_recordMood());
+      }
+    }
+  }
+
+  Future<void> _recordMood() async {
+    if (!_todoStore.moodAdjustmentEnabled) return;
+    final now = DateTime.now().toUtc();
+    final cutoff = now.subtract(const Duration(days: 7));
+    _todoStore = _todoStore.copyWith(moodLog: [
+      ..._todoStore.moodLog.where((entry) => !entry.at.isBefore(cutoff)),
+      MoodEntry(mood: _selectedMood, at: now),
+    ]);
+    try {
+      await _persistTodos(_todoStore.todos);
+    } catch (_) {}
+  }
+
+  Future<void> _configureMoodAdjustment() async {
+    var enabled = _todoStore.moodAdjustmentEnabled;
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('Настройки настроения'),
+          content: SwitchListTile(
+            title: const Text('Учитывать историю настроения'),
+            value: enabled,
+            onChanged: (value) => update(() => enabled = value),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Отмена')),
+            ElevatedButton(onPressed: () => Navigator.pop(context, enabled), child: const Text('Сохранить')),
+          ],
+        ),
+      ),
+    );
+    if (result == null || !mounted || result == _todoStore.moodAdjustmentEnabled) return;
+    _todoStore = _todoStore.copyWith(moodAdjustmentEnabled: result);
+    if (result) {
+      await _recordMood();
+    } else {
+      try {
+        await _persistTodos(_todoStore.todos);
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _persistTodos(List<TodoItem> todos) async {
+    final configPath = _configFilePath;
+    setState(() {
+      _todoStore = _todoStore.copyWith(todos: todos);
+    });
+    if (configPath == null) {
+      return;
+    }
+    final snapshot = '${const JsonEncoder.withIndent('  ').convert(_todoStore.toJson())}\n';
+    final write = _todoWriteFuture.then((_) async {
+      try {
+        final file = _todosFile(configPath);
+        final tempFile = File('${file.path}.tmp');
+        await tempFile.writeAsString(snapshot);
+        await tempFile.rename(file.path);
+      } catch (exception) {
+        _addLog('Todos persist error: $exception');
+        if (mounted) {
+          setState(() {
+            _error = 'Ошибка сохранения задач: $exception';
+          });
+        }
+        rethrow;
+      }
+    });
+    _todoWriteFuture = write.catchError((Object _) {});
+    await write;
+  }
+
+  Future<void> _configureTodoSync(String url, String token, bool wifiOnly) async {
+    final previous = _todoStore;
+    _todoStore = _todoStore.copyWith(syncUrl: url.trim(), syncToken: token, syncWifiOnly: wifiOnly);
+    try {
+      await _persistTodos(_todoStore.todos);
+    } catch (_) {
+      _todoStore = _todoStore.copyWith(
+        syncUrl: previous.syncUrl, syncToken: previous.syncToken, syncWifiOnly: previous.syncWifiOnly,
+      );
+      rethrow;
+    }
+  }
+
+  Future<List<TodoItem>> _syncTodoStore() async {
+    await _todoWriteFuture;
+    final todos = await syncTodos(_todoStore);
+    if (_todoStore.syncUrl.trim().isNotEmpty) {
+      _todoStore = _todoStore.copyWith(lastSync: DateTime.now().toUtc().toIso8601String());
+      await _persistTodos(todos);
+    }
+    return todos;
+  }
+
+  Future<void> _openTodoScreen({String? category}) async {
+    final config = _config;
+    final navigator = _navigatorKey.currentState;
+    if (config == null || navigator == null) {
+      return;
+    }
+    final categories = [
+      for (final list in config.lists.values)
+        for (final item in list.items)
+          if (item.type != ItemType.nestedList) item.value,
+    ];
+    await navigator.push(MaterialPageRoute<void>(
+      builder: (_) => TodoScreen(
+        initialTodos: _todoStore.todos,
+        categories: categories,
+        initialCategory: category,
+        onChanged: _persistTodos,
+        syncUrl: _todoStore.syncUrl,
+        syncToken: _todoStore.syncToken,
+        syncWifiOnly: _todoStore.syncWifiOnly,
+        onConfigureSync: _configureTodoSync,
+        onSync: _syncTodoStore,
+      ),
+    ));
+    if (mounted) {
+      setState(() {
+        _lastTodo = _lastTodo == null
+            ? null
+            : _todoStore.todos
+                .where((t) => t.id == _lastTodo!.id && !t.deleted && !t.completed)
+                .firstOrNull;
+      });
+    }
+  }
+
+  Future<void> _completeLastTodo() async {
+    final todo = _lastTodo;
+    if (todo == null) {
+      return;
+    }
+    final result = completeTodo(_todoStore.todos, todo.id, DateTime.now(), newTodoId);
+    await _persistTodos(result.todos);
+    setState(() {
+      _lastTodo = null;
+      _status = result.next == null ? 'Задача выполнена' : 'Задача выполнена, создана следующая';
+    });
+  }
+
+  Future<void> _openTodoAttachment() async {
+    final attachment = _lastTodo?.attachment;
+    if (attachment == null || attachment.isEmpty) {
+      return;
+    }
+    final isLink = attachment.contains('://');
+    await _executeSelection(SelectionResult(
+      sourceListId: _selectedListId,
+      item: RandomDomItem(
+        id: 'attachment',
+        type: isLink ? ItemType.link : ItemType.file,
+        value: attachment,
+        weight: 1,
+        category: ItemCategory.serious,
+      ),
+    ));
   }
 
   Future<void> _loadDefaultConfig() async {
@@ -596,17 +802,31 @@ class _RandomDomAppState extends State<RandomDomApp> {
         await _runRollAnimation(activeList);
       }
 
-      final result = await RandomDomEngine(config: config).selectFromList(
+      final result = await RandomDomEngine(
+        config: config,
+        moodAdjustment: _todoStore.moodAdjustmentEnabled
+        ? moodAdjustment(_todoStore.moodLog, DateTime.now())
+        : 0,
+      ).selectFromList(
         listId: _selectedListId,
         mood: _selectedMood,
       );
       _addLog('Random selected: ${result.item.value} (${result.item.type.name})');
 
+      final todo = topTodoForCategory(
+        _todoStore.todos,
+        categoryKeyOf(result.item.value),
+        DateTime.now(),
+      );
       setState(() {
         _lastResult = result;
+        _lastTodo = todo;
         _status = 'Готово';
       });
-      await _executeSelection(result);
+      // With a todo in the category the user decides when to open the link/app.
+      if (todo == null) {
+        await _executeSelection(result);
+      }
     } catch (exception) {
       setState(() {
         _error = 'Ошибка выбора: $exception';
@@ -977,6 +1197,7 @@ class _RandomDomAppState extends State<RandomDomApp> {
     setState(() {
       _selectedListId = nextListId;
       _lastResult = null;
+      _lastTodo = null;
     });
     await _saveAndApplyConfig(updatedConfig);
   }
@@ -1527,6 +1748,14 @@ class _RandomDomAppState extends State<RandomDomApp> {
     }
   }
 
+  String _openButtonLabel(ItemType type) {
+    return switch (type) {
+      ItemType.link => 'Открыть ссылку',
+      ItemType.application => 'Запустить приложение',
+      _ => 'Открыть',
+    };
+  }
+
   String _describeResult() {
     final result = _lastResult;
     if (result == null) {
@@ -1729,6 +1958,16 @@ class _RandomDomAppState extends State<RandomDomApp> {
           title: const Text('RandomDom'),
           actions: [
             IconButton(
+              tooltip: 'Задачи',
+              icon: const Icon(Icons.checklist),
+              onPressed: _config == null ? null : () => _openTodoScreen(),
+            ),
+            IconButton(
+              tooltip: 'Настройки настроения',
+              icon: const Icon(Icons.tune),
+              onPressed: _config == null || !_todoDataLoaded ? null : _configureMoodAdjustment,
+            ),
+            IconButton(
               tooltip: _selectedMood == 'bad'
                   ? 'Настроение: плохо. Переключить на хорошее'
                   : 'Настроение: хорошо. Переключить на плохое',
@@ -1740,6 +1979,7 @@ class _RandomDomAppState extends State<RandomDomApp> {
                       ? 'Настроение: плохо'
                       : 'Настроение: хорошо';
                 });
+                if (_todoDataLoaded) unawaited(_recordMood());
               },
             ),
           ],
@@ -1963,10 +2203,41 @@ class _RandomDomAppState extends State<RandomDomApp> {
                           Text('Тип: ${_typeLabel(_lastResult!.item.type)}'),
                           Text('Вес: ${_lastResult!.item.weight.toStringAsFixed(2)}'),
                           const SizedBox(height: 8),
-                          ElevatedButton(
-                            onPressed: _executeLastResult,
-                            child: const Text('Запустить сейчас'),
-                          ),
+                          if (_lastTodo != null)
+                            Card(
+                              child: ListTile(
+                                leading: const Icon(Icons.checklist),
+                                title: Text(_lastTodo!.title),
+                                subtitle: Text([
+                                  if (_lastTodo!.startDate != null)
+                                    'старт ${formatTodoDate(_lastTodo!.startDate!)}',
+                                  if (_lastTodo!.dueDate != null)
+                                    'срок ${formatTodoDate(_lastTodo!.dueDate!)}',
+                                  if (_lastTodo!.repeat.isRepeating) repeatLabel(_lastTodo!.repeat),
+                                ].join(' · ')),
+                                trailing: IconButton(
+                                  tooltip: 'Выполнено',
+                                  icon: const Icon(Icons.check_circle_outline),
+                                  onPressed: _completeLastTodo,
+                                ),
+                                onTap: () => _openTodoScreen(
+                                  category: categoryKeyOf(_lastResult!.item.value),
+                                ),
+                              ),
+                            ),
+                          if (_lastTodo?.attachment != null && _lastTodo!.attachment!.isNotEmpty)
+                            OutlinedButton.icon(
+                              onPressed: _openTodoAttachment,
+                              icon: const Icon(Icons.attach_file),
+                              label: const Text('Открыть вложение'),
+                            ),
+                          if (_lastResult!.item.type != ItemType.text || _lastTodo == null)
+                            ElevatedButton(
+                              onPressed: _executeLastResult,
+                              child: Text(_lastTodo == null
+                                  ? 'Запустить сейчас'
+                                  : _openButtonLabel(_lastResult!.item.type)),
+                            ),
                           const SizedBox(height: 8),
                           Row(
                             children: [

@@ -31,10 +31,12 @@ class RandomDomEngine {
   RandomDomEngine({
     required this.config,
     Random? random,
+    this.moodAdjustment = 0,
   }) : _random = random ?? Random();
 
   final RandomDomConfig config;
   final Random _random;
+  final double moodAdjustment;
 
   Future<SelectionResult> selectFromList({
     required String listId,
@@ -76,7 +78,9 @@ class RandomDomEngine {
           final moodMultiplier = item.category == ItemCategory.fun
               ? moodProfile.funMultiplier
               : moodProfile.seriousMultiplier;
-          final value = item.weight * moodMultiplier;
+            final adjustment = moodAdjustment.clamp(-0.25, 0.25);
+            final value = item.weight * moodMultiplier *
+              (item.category == ItemCategory.fun ? 1 + adjustment : 1 - adjustment);
           return value <= 0 ? 0.0001 : value;
         })
         .toList();

@@ -1,11 +1,33 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:randomdom_flutter/domain/models.dart';
+import 'package:randomdom_flutter/domain/todo_models.dart';
+import 'package:randomdom_flutter/domain/todo_sync.dart';
 import 'package:randomdom_flutter/main.dart';
+import 'package:randomdom_flutter/todo_screen.dart';
+
+Future<void> pumpLoadedApp(WidgetTester tester) async {
+  await tester.pumpWidget(const RandomDomApp());
+  for (var attempt = 0; attempt < 20; attempt++) {
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    if (find.byType(CircularProgressIndicator).evaluate().isEmpty) break;
+  }
+  await tester.pumpAndSettle();
+}
+
+Future<void> waitForText(WidgetTester tester, String text) async {
+  for (var attempt = 0; attempt < 20; attempt++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+    if (find.text(text).evaluate().isNotEmpty) return;
+  }
+}
 
 void main() {
   testWidgets('App shell smoke test', (WidgetTester tester) async {
@@ -14,11 +36,139 @@ void main() {
     expect(find.byType(MaterialApp), findsOneWidget);
   });
 
+  testWidgets('Todo sync settings and manual sync update the list', (tester) async {
+    var url = '';
+    var token = '';
+    final at = DateTime.utc(2024);
+    await tester.pumpWidget(MaterialApp(
+      home: TodoScreen(
+        initialTodos: const [],
+        categories: const [],
+        syncUrl: '',
+        syncToken: '',
+        syncWifiOnly: false,
+        onChanged: (_) async {},
+        onConfigureSync: (value, secret, wifiOnly) async {
+          url = value;
+          token = secret;
+        },
+        onSync: () async => [
+          TodoItem(id: 'remote', title: 'Synced task', category: 'work', createdAt: at, updatedAt: at),
+        ],
+      ),
+    ));
+    await tester.tap(find.byTooltip('Настройки синхронизации'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'https://example.com');
+    await tester.enterText(find.byType(TextField).last, 'secret');
+    await tester.tap(find.text('Сохранить'));
+    await tester.pumpAndSettle();
+    expect(url, 'https://example.com');
+    expect(token, 'secret');
+    await tester.tap(find.byTooltip('Синхронизировать'));
+    await tester.pumpAndSettle();
+    expect(find.text('Synced task'), findsOneWidget);
+  });
+
+  testWidgets('Android sync settings save and restore Wi-Fi-only toggle', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    var wifiOnly = false;
+    await tester.pumpWidget(MaterialApp(
+      home: TodoScreen(
+        initialTodos: const [],
+        categories: const [],
+        syncUrl: 'http://example.com',
+        syncToken: 'secret',
+        syncWifiOnly: false,
+        onChanged: (_) async {},
+        onConfigureSync: (_, _, value) async => wifiOnly = value,
+        onSync: () async => [],
+      ),
+    ));
+    await tester.tap(find.byTooltip('Настройки синхронизации'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isFalse);
+    await tester.tap(find.text('Только по Wi-Fi'));
+    await tester.tap(find.text('Отмена'));
+    await tester.pumpAndSettle();
+    expect(wifiOnly, isFalse);
+    await tester.tap(find.byTooltip('Настройки синхронизации'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isFalse);
+    await tester.tap(find.text('Только по Wi-Fi'));
+    await tester.tap(find.text('Сохранить'));
+    await tester.pumpAndSettle();
+    expect(wifiOnly, isTrue);
+    await tester.tap(find.byTooltip('Настройки синхронизации'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isTrue);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('Invalid saved sync URL opens settings and can be corrected', (tester) async {
+    var url = 'bad url';
+    var token = 'secret';
+    await tester.pumpWidget(MaterialApp(
+      home: TodoScreen(
+        initialTodos: const [],
+        categories: const [],
+        syncUrl: url,
+        syncToken: token,
+        syncWifiOnly: false,
+        onChanged: (_) async {},
+        onConfigureSync: (value, secret, wifiOnly) async {
+          url = value;
+          token = secret;
+        },
+        onSync: () async {
+          parseSyncSettings(url, token);
+          return [];
+        },
+      ),
+    ));
+    await tester.tap(find.byTooltip('Синхронизировать'));
+    await tester.pumpAndSettle();
+    expect(find.text('Синхронизация'), findsOneWidget);
+    expect(find.text('bad url'), findsOneWidget);
+    await tester.tap(find.text('Сохранить'));
+    await tester.pumpAndSettle();
+    expect(find.text('Синхронизация'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, 'http://192.168.1.125:8765');
+    await tester.tap(find.text('Сохранить'));
+    await tester.pumpAndSettle();
+    expect(url, 'http://192.168.1.125:8765');
+    await tester.tap(find.byTooltip('Синхронизировать'));
+    await tester.pumpAndSettle();
+    expect(find.text('Синхронизация завершена'), findsOneWidget);
+  });
+
+  testWidgets('Sync failures offer settings to correct the URL or key', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: TodoScreen(
+        initialTodos: const [],
+        categories: const [],
+        syncUrl: 'http://example.com',
+        syncToken: 'secret',
+        syncWifiOnly: false,
+        onChanged: (_) async {},
+        onConfigureSync: (_, _, _) async {},
+        onSync: () async => throw const HttpException('HTTP 401'),
+      ),
+    ));
+    await tester.tap(find.byTooltip('Синхронизировать'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Настройки'));
+    await tester.pumpAndSettle();
+    expect(find.text('Синхронизация'), findsOneWidget);
+  });
+
   for (final startupBad in [false, true]) {
     testWidgets('Mood switch follows startup choice: ${startupBad ? 'bad' : 'good'}',
         (WidgetTester tester) async {
       final originalCwd = Directory.current.path;
-      final tempDir = await Directory.systemTemp.createTemp('randomdom_mood_test_');
+      final tempDir = Directory.systemTemp.createTempSync('randomdom_mood_test_');
       Directory.current = tempDir.path;
       addTearDown(() async {
         tester.platformDispatcher.clearPlatformBrightnessTestValue();
@@ -27,7 +177,7 @@ void main() {
           await tempDir.delete(recursive: true);
         }
       });
-      await File('${tempDir.path}${Platform.pathSeparator}config.json').writeAsString(
+      File('${tempDir.path}${Platform.pathSeparator}config.json').writeAsStringSync(
         jsonEncode(
           RandomDomConfig(
             schemaVersion: 2,
@@ -51,8 +201,7 @@ void main() {
       );
 
       tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
-      await tester.pumpWidget(const RandomDomApp());
-      await tester.pumpAndSettle();
+      await pumpLoadedApp(tester);
       await tester.tap(find.text(startupBad ? 'Плохо' : 'Хорошо'));
       await tester.pumpAndSettle();
 
@@ -86,7 +235,7 @@ void main() {
 
   testWidgets('Can switch task list to circular chart view', (WidgetTester tester) async {
     final originalCwd = Directory.current.path;
-    final tempDir = await Directory.systemTemp.createTemp('randomdom_chart_view_test_');
+    final tempDir = Directory.systemTemp.createTempSync('randomdom_chart_view_test_');
     Directory.current = tempDir.path;
     final configFile = File('${tempDir.path}${Platform.pathSeparator}config.json');
     addTearDown(() async {
@@ -96,7 +245,7 @@ void main() {
       }
     });
 
-    await configFile.writeAsString(
+    configFile.writeAsStringSync(
       jsonEncode(
         RandomDomConfig(
           schemaVersion: 2,
@@ -126,8 +275,7 @@ void main() {
       ),
     );
 
-    await tester.pumpWidget(const RandomDomApp());
-    await tester.pumpAndSettle();
+    await pumpLoadedApp(tester);
 
     await tester.tap(find.text('Хорошо'));
     await tester.pumpAndSettle();
@@ -142,7 +290,7 @@ void main() {
   testWidgets('Chart items are sorted with serious tasks first, then fun tasks',
       (WidgetTester tester) async {
     final originalCwd = Directory.current.path;
-    final tempDir = await Directory.systemTemp.createTemp('randomdom_chart_sort_test_');
+    final tempDir = Directory.systemTemp.createTempSync('randomdom_chart_sort_test_');
     Directory.current = tempDir.path;
     final configFile = File('${tempDir.path}${Platform.pathSeparator}config.json');
     addTearDown(() async {
@@ -154,7 +302,7 @@ void main() {
 
     // Create config with fun task first, then serious task
     // After sorting, serious should be displayed first
-    await configFile.writeAsString(
+    configFile.writeAsStringSync(
       jsonEncode(
         RandomDomConfig(
           schemaVersion: 2,
@@ -184,7 +332,8 @@ void main() {
       ),
     );
 
-    await tester.pumpWidget(const RandomDomApp());
+    await pumpLoadedApp(tester);
+    await tester.tap(find.text('Хорошо'));
     await tester.pumpAndSettle();
 
     expect(find.text('Круговая диаграмма'), findsOneWidget);
@@ -217,8 +366,12 @@ void main() {
   });
 
   testWidgets('Chart segment clicks adjust task weight by mouse button', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1200, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final originalCwd = Directory.current.path;
-    final tempDir = await Directory.systemTemp.createTemp('randomdom_chart_click_test_');
+    final tempDir = Directory.systemTemp.createTempSync('randomdom_chart_click_test_');
     Directory.current = tempDir.path;
     final configFile = File('${tempDir.path}${Platform.pathSeparator}config.json');
     addTearDown(() async {
@@ -228,7 +381,7 @@ void main() {
       }
     });
 
-    await configFile.writeAsString(
+    configFile.writeAsStringSync(
       jsonEncode(
         RandomDomConfig(
           schemaVersion: 2,
@@ -258,7 +411,8 @@ void main() {
       ),
     );
 
-    await tester.pumpWidget(const RandomDomApp());
+    await pumpLoadedApp(tester);
+    await tester.tap(find.text('Хорошо'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Круговая диаграмма'));
@@ -266,6 +420,8 @@ void main() {
 
     expect(find.text('Проверить почту (2.00)'), findsOneWidget);
 
+    await tester.ensureVisible(find.byKey(const ValueKey('task_distribution_chart')));
+    await tester.pumpAndSettle();
     final chartCenter = tester.getCenter(find.byKey(const ValueKey('task_distribution_chart')));
     final secondaryClick = await tester.createGesture(
       kind: PointerDeviceKind.mouse,
@@ -275,7 +431,7 @@ void main() {
     await secondaryClick.addPointer(location: chartPoint);
     await secondaryClick.down(chartPoint);
     await secondaryClick.up();
-    await tester.pumpAndSettle();
+    await waitForText(tester, 'Проверить почту (1.00)');
 
     expect(find.text('Проверить почту (1.00)'), findsOneWidget);
 
@@ -284,7 +440,7 @@ void main() {
     await touchTap.addPointer(location: touchPoint);
     await touchTap.down(touchPoint);
     await touchTap.up();
-    await tester.pumpAndSettle();
+    await waitForText(tester, 'Проверить почту (2.00)');
 
     expect(find.text('Проверить почту (2.00)'), findsOneWidget);
   });
