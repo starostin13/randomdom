@@ -859,7 +859,9 @@ class _RandomDomAppState extends State<RandomDomApp> {
       ItemType.link => 'Ссылка',
       ItemType.file => 'Файл',
       ItemType.folder => 'Папка',
-      ItemType.application => 'Приложение',
+      if(!Platform.isWindows) {
+        ItemType.application => 'Приложение',
+      }
       ItemType.nestedList => 'Вложенный список',
       ItemType.randomFileFromFolder => 'Случайный файл из папки',
     };
